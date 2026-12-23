@@ -1,0 +1,6 @@
+{
+  "name": "LaunchPad",
+  "description": "A founder-first ecosystem helping ambitious student entrepreneurs connect, collaborate, and grow faster.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

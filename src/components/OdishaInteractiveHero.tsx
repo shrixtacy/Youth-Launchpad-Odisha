@@ -1,0 +1,284 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { motion, useReducedMotion } from 'motion/react';
+import { UNIVERSE_EASE } from './UniverseMotion';
+
+const COLS = 8;
+const ROWS = 8;
+const TOTAL = COLS * ROWS;
+const STICKER_SRC = '/assets/aistudio/Retro_Odisha_Temple_Chakra_Sticker_e1dab0cd.png';
+const ACCENT_PALETTE = ['#1a7f37', '#2563eb', '#facc15', '#000000', '#9333ea'];
+
+const AMBIENT_COLORS: Record<number, string> = {
+  3: '#1a7f37',
+  11: '#facc15',
+  19: '#000000',
+  26: '#2563eb',
+  37: '#1a7f37',
+  45: '#000000',
+};
+
+export default function OdishaInteractiveHero() {
+  const prefersReduced = useReducedMotion();
+  const containerRef = useRef<HTMLDivElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const colorImgRef = useRef<HTMLImageElement | null>(null);
+  const bwImgRef = useRef<HTMLCanvasElement | null>(null);
+  const cellOpacityRef = useRef<Float32Array>(new Float32Array(TOTAL));
+  const lastCellRef = useRef<number | null>(null);
+  const timersRef = useRef<Record<number, number>>({});
+
+  // Colorful background grid trails (visible behind the Odisha map)
+  const [activeTrails, setActiveTrails] = useState<Record<number, string>>({});
+
+  // Load sticker once and pre-bake a crisp high-contrast B&W copy (cross-browser safe)
+  useEffect(() => {
+    const img = new Image();
+    img.src = STICKER_SRC;
+    img.onload = () => {
+      colorImgRef.current = img;
+
+      const off = document.createElement('canvas');
+      off.width = img.naturalWidth;
+      off.height = img.naturalHeight;
+      const oCtx = off.getContext('2d');
+      if (!oCtx) return;
+
+      oCtx.drawImage(img, 0, 0);
+      try {
+        const imgData = oCtx.getImageData(0, 0, off.width, off.height);
+        const data = imgData.data;
+        for (let i = 0; i < data.length; i += 4) {
+          if (data[i + 3] === 0) continue;
+          const lum = data[i] * 0.299 + data[i + 1] * 0.587 + data[i + 2] * 0.114;
+          const contrasted = Math.max(0, Math.min(255, (lum - 128) * 1.24 + 128));
+          data[i] = contrasted;
+          data[i + 1] = contrasted;
+          data[i + 2] = contrasted;
+        }
+        oCtx.putImageData(imgData, 0, 0);
+      } catch {
+        // Ignore if pixel read is blocked
+      }
+      bwImgRef.current = off;
+    };
+  }, []);
+
+  // Single unified canvas renders the color map AND swaps hovered grid tiles to B&W with zero offset
+  useEffect(() => {
+    const container = containerRef.current;
+    const canvas = canvasRef.current;
+    if (!container || !canvas) return;
+
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const syncSize = () => {
+      const w = container.clientWidth;
+      const h = container.clientHeight;
+      if (w === 0 || h === 0) return;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const targetW = Math.round(w * dpr);
+      const targetH = Math.round(h * dpr);
+      if (canvas.width !== targetW || canvas.height !== targetH) {
+        canvas.width = targetW;
+        canvas.height = targetH;
+      }
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    };
+
+    syncSize();
+    const ro = new ResizeObserver(syncSize);
+    ro.observe(container);
+
+    let rafId: number;
+    const pad = 10;
+
+    const draw = () => {
+      const width = container.clientWidth;
+      const height = container.clientHeight;
+      const colorImg = colorImgRef.current;
+      const bwImg = bwImgRef.current;
+
+      if (width > 0 && height > 0) {
+        ctx.clearRect(0, 0, width, height);
+
+        if (colorImg) {
+          // Compute exact single object-contain rect shared by BOTH B&W and color renders
+          const availW = Math.max(1, width - pad * 2);
+          const availH = Math.max(1, height - pad * 2);
+          const imgRatio = colorImg.naturalWidth / colorImg.naturalHeight;
+          const boxRatio = availW / availH;
+
+          let renderW = availW;
+          let renderH = availH;
+          let offsetX = pad;
+          let offsetY = pad;
+
+          if (imgRatio > boxRatio) {
+            renderH = availW / imgRatio;
+            offsetY = pad + (availH - renderH) / 2;
+          } else {
+            renderW = availH * imgRatio;
+            offsetX = pad + (availW - renderW) / 2;
+          }
+
+          // 1. Draw the black & white Odisha sticker as the default base
+          ctx.save();
+          ctx.shadowColor = 'rgba(0, 0, 0, 0.16)';
+          ctx.shadowBlur = 24;
+          ctx.shadowOffsetY = 12;
+          ctx.drawImage(bwImg || colorImg, offsetX, offsetY, renderW, renderH);
+          ctx.restore();
+
+          // 2. For any active hovered grid squares, reveal the EXACT same region in full color
+          if (!prefersReduced) {
+            const opacities = cellOpacityRef.current;
+            const cellW = width / COLS;
+            const cellH = height / ROWS;
+
+            for (let i = 0; i < TOTAL; i++) {
+              const a = opacities[i];
+              if (a <= 0.01) {
+                opacities[i] = 0;
+                continue;
+              }
+
+              const col = i % COLS;
+              const row = Math.floor(i / COLS);
+              const cx = col * cellW;
+              const cy = row * cellH;
+
+              ctx.save();
+              ctx.beginPath();
+              ctx.rect(cx, cy, cellW + 0.5, cellH + 0.5);
+              ctx.clip();
+              ctx.globalAlpha = a;
+              // Exact identical coordinates -> 0.0px offset, smooth fade back to B&W!
+              ctx.drawImage(colorImg, offsetX, offsetY, renderW, renderH);
+              ctx.restore();
+
+              opacities[i] = Math.max(0, a - 0.018);
+            }
+          }
+        }
+      }
+
+      rafId = requestAnimationFrame(draw);
+    };
+
+    rafId = requestAnimationFrame(draw);
+
+    return () => {
+      cancelAnimationFrame(rafId);
+      ro.disconnect();
+    };
+  }, [prefersReduced]);
+
+  const activateCell = (index: number) => {
+    const color = ACCENT_PALETTE[index % ACCENT_PALETTE.length];
+    setActiveTrails((prev) => ({ ...prev, [index]: color }));
+    cellOpacityRef.current[index] = 1;
+
+    if (timersRef.current[index]) {
+      window.clearTimeout(timersRef.current[index]);
+    }
+
+    timersRef.current[index] = window.setTimeout(() => {
+      setActiveTrails((prev) => {
+        if (!prev[index]) return prev;
+        const next = { ...prev };
+        delete next[index];
+        return next;
+      });
+      delete timersRef.current[index];
+    }, 780);
+  };
+
+  const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (prefersReduced || !containerRef.current) return;
+    const rect = containerRef.current.getBoundingClientRect();
+    const relX = (e.clientX - rect.left) / rect.width;
+    const relY = (e.clientY - rect.top) / rect.height;
+    const col = Math.min(COLS - 1, Math.max(0, Math.floor(relX * COLS)));
+    const row = Math.min(ROWS - 1, Math.max(0, Math.floor(relY * ROWS)));
+    const index = row * COLS + col;
+
+    // Keep the currently hovered tile crisp B&W while cursor rests on it
+    cellOpacityRef.current[index] = 1;
+
+    if (index !== lastCellRef.current) {
+      lastCellRef.current = index;
+      activateCell(index);
+    }
+  };
+
+  const handleMouseLeave = () => {
+    lastCellRef.current = null;
+  };
+
+  return (
+    <div
+      ref={containerRef}
+      onMouseMove={handleMouseMove}
+      onMouseLeave={handleMouseLeave}
+      className="absolute inset-0 overflow-hidden bg-[#fcfcfc]"
+    >
+      {/* Layer 1 (z-0): Colorful interactive living pixel grid behind the map */}
+      <div
+        className="absolute inset-0 grid grid-cols-8 grid-rows-8 z-0 pointer-events-none"
+        aria-hidden="true"
+      >
+        {Array.from({ length: TOTAL }).map((_, idx) => {
+          const trailColor = activeTrails[idx];
+          const ambientColor = AMBIENT_COLORS[idx];
+
+          return (
+            <div
+              key={idx}
+              className="border-r border-b border-black/[0.045] relative overflow-hidden"
+            >
+              {ambientColor && (
+                <motion.div
+                  className="absolute inset-[18%]"
+                  style={{ backgroundColor: ambientColor }}
+                  animate={
+                    prefersReduced
+                      ? { opacity: 0.14 }
+                      : {
+                          opacity: [0.06, 0.22, 0.06],
+                          scale: [0.82, 1, 0.82],
+                        }
+                  }
+                  transition={{
+                    duration: 3.8 + (idx % 5) * 0.65,
+                    repeat: Infinity,
+                    delay: (idx % 7) * 0.35,
+                    ease: 'easeInOut',
+                  }}
+                />
+              )}
+              <motion.div
+                className="absolute inset-0"
+                initial={false}
+                animate={{
+                  backgroundColor: trailColor || 'rgba(0,0,0,0)',
+                  opacity: trailColor ? 0.9 : 0,
+                  scale: trailColor ? 1 : 0.7,
+                }}
+                transition={{ duration: 0.22, ease: UNIVERSE_EASE }}
+              />
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Layer 2 (z-10): Single unified canvas draws color map + exact clipped B&W tiles */}
+      <canvas
+        ref={canvasRef}
+        role="img"
+        aria-label="Retro Odisha Temple Chakra Sticker"
+        className="absolute inset-0 w-full h-full z-10 pointer-events-none select-none"
+      />
+    </div>
+  );
+}
