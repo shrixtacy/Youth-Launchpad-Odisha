@@ -30,9 +30,16 @@ export default function OdishaInteractiveHero() {
   const timersRef = useRef<Record<number, number>>({});
   const scheduleDrawRef = useRef<(() => void) | null>(null);
   const isVisibleRef = useRef(true);
+  const gyroTargetRef = useRef({ rx: 0, ry: 0, rz: 0, tx: 0, ty: 0 });
+  const gyroCurrentRef = useRef({ rx: 0, ry: 0, rz: 0, tx: 0, ty: 0 });
+  const gyroRafRef = useRef<number | null>(null);
+  const baseBetaRef = useRef<number | null>(null);
+  const startGyroLoopRef = useRef<(() => void) | null>(null);
 
   // Colorful background grid trails (visible behind the Odisha map)
   const [activeTrails, setActiveTrails] = useState<Record<number, string>>({});
+  // Only shown on iOS 13+ Safari where DeviceOrientation requires a user gesture
+  const [needsGyroPermission, setNeedsGyroPermission] = useState(false);
 
   // Load responsive WebP sticker once (92-97% smaller than original PNG) with PNG fallback
   useEffect(() => {
@@ -208,6 +215,7 @@ export default function OdishaInteractiveHero() {
         isVisibleRef.current = Boolean(entry?.isIntersecting);
         if (isVisibleRef.current) {
           scheduleDraw();
+          startGyroLoopRef.current?.();
         }
       },
       { threshold: 0.01 }
@@ -217,6 +225,7 @@ export default function OdishaInteractiveHero() {
     const handleVisibilityChange = () => {
       if (!document.hidden && isVisibleRef.current) {
         scheduleDraw();
+        startGyroLoopRef.current?.();
       }
     };
     document.addEventListener('visibilitychange', handleVisibilityChange);
@@ -233,6 +242,132 @@ export default function OdishaInteractiveHero() {
       scheduleDrawRef.current = null;
     };
   }, [prefersReduced]);
+
+  // Smooth gyroscopic counter-tilt for mobile devices (horizon-stabilizing feel, 0% idle CPU)
+  useEffect(() => {
+    if (prefersReduced) return;
+    if (typeof window === 'undefined' || !('DeviceOrientationEvent' in window)) return;
+    const isCoarsePointer = window.matchMedia('(pointer: coarse)').matches;
+    if (!isCoarsePointer) return;
+
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
+    let listening = false;
+
+    const applyGyroStep = () => {
+      gyroRafRef.current = null;
+      const cur = gyroCurrentRef.current;
+      const tgt = gyroTargetRef.current;
+      const lerp = 0.14;
+
+      cur.rx += (tgt.rx - cur.rx) * lerp;
+      cur.ry += (tgt.ry - cur.ry) * lerp;
+      cur.rz += (tgt.rz - cur.rz) * lerp;
+      cur.tx += (tgt.tx - cur.tx) * lerp;
+      cur.ty += (tgt.ty - cur.ty) * lerp;
+
+      canvas.style.transform = `perspective(900px) translate3d(${cur.tx.toFixed(2)}px, ${cur.ty.toFixed(2)}px, 0px) rotateX(${cur.rx.toFixed(2)}deg) rotateY(${cur.ry.toFixed(2)}deg) rotateZ(${cur.rz.toFixed(2)}deg) scale(1.03)`;
+
+      const delta =
+        Math.abs(tgt.rx - cur.rx) +
+        Math.abs(tgt.ry - cur.ry) +
+        Math.abs(tgt.rz - cur.rz) +
+        Math.abs(tgt.tx - cur.tx) +
+        Math.abs(tgt.ty - cur.ty);
+
+      if (delta > 0.08 && isVisibleRef.current && !document.hidden) {
+        gyroRafRef.current = requestAnimationFrame(applyGyroStep);
+      }
+    };
+
+    const startGyroLoop = () => {
+      if (gyroRafRef.current === null && isVisibleRef.current && !document.hidden) {
+        gyroRafRef.current = requestAnimationFrame(applyGyroStep);
+      }
+    };
+    startGyroLoopRef.current = startGyroLoop;
+
+    const handleOrientation = (e: DeviceOrientationEvent) => {
+      if (e.gamma === null || e.beta === null) return;
+
+      // Calibrate neutral holding pitch on first reading so natural phone angle feels flat
+      if (baseBetaRef.current === null) {
+        baseBetaRef.current = Math.max(0, Math.min(80, e.beta));
+      }
+
+      const clampedGamma = Math.max(-30, Math.min(30, e.gamma));
+      const clampedBeta = Math.max(-28, Math.min(28, e.beta - baseBetaRef.current));
+
+      // Counter-tilt: tilting phone left (negative gamma) tilts map right to stay balanced
+      const normG = clampedGamma / 30;
+      const normB = clampedBeta / 28;
+
+      gyroTargetRef.current = {
+        rx: normB * 11,
+        ry: -normG * 14,
+        rz: -normG * 6.5,
+        tx: -normG * 14,
+        ty: -normB * 9,
+      };
+      startGyroLoop();
+    };
+
+    const attachOrientation = () => {
+      if (listening) return;
+      listening = true;
+      window.addEventListener('deviceorientation', handleOrientation, { passive: true });
+    };
+
+    type DeviceOrientationWithPermission = typeof DeviceOrientationEvent & {
+      requestPermission?: () => Promise<'granted' | 'denied'>;
+    };
+    const DOE = DeviceOrientationEvent as DeviceOrientationWithPermission;
+
+    if (typeof DOE.requestPermission === 'function') {
+      setNeedsGyroPermission(true);
+    } else {
+      attachOrientation();
+    }
+
+    // Store helper on element ref dataset via closure event listener for iOS tap activation
+    const container = containerRef.current;
+    const handleCustomEnable = () => attachOrientation();
+    container?.addEventListener('ylod-gyro-enable', handleCustomEnable);
+
+    return () => {
+      if (gyroRafRef.current !== null) cancelAnimationFrame(gyroRafRef.current);
+      if (listening) {
+        window.removeEventListener('deviceorientation', handleOrientation);
+      }
+      container?.removeEventListener('ylod-gyro-enable', handleCustomEnable);
+      startGyroLoopRef.current = null;
+      canvas.style.transform = '';
+    };
+  }, [prefersReduced]);
+
+  const requestIosGyro = async (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.stopPropagation();
+    type DeviceOrientationWithPermission = typeof DeviceOrientationEvent & {
+      requestPermission?: () => Promise<'granted' | 'denied'>;
+    };
+    const DOE = DeviceOrientationEvent as DeviceOrientationWithPermission;
+    if (typeof DOE.requestPermission !== 'function') {
+      setNeedsGyroPermission(false);
+      return;
+    }
+    try {
+      const state = await DOE.requestPermission();
+      if (state === 'granted') {
+        baseBetaRef.current = null;
+        containerRef.current?.dispatchEvent(new Event('ylod-gyro-enable'));
+      }
+    } catch {
+      // User dismissed or browser blocked sensor access
+    } finally {
+      setNeedsGyroPermission(false);
+    }
+  };
 
   const activateCell = (index: number) => {
     const color = ACCENT_PALETTE[index % ACCENT_PALETTE.length];
@@ -351,13 +486,24 @@ export default function OdishaInteractiveHero() {
         })}
       </div>
 
-      {/* Layer 2 (z-10): Single unified canvas with GPU-composited drop shadow */}
+      {/* Layer 2 (z-10): Single unified canvas with GPU-composited drop shadow & gyro counter-tilt */}
       <canvas
         ref={canvasRef}
         role="img"
         aria-label="Retro Odisha Temple Chakra Sticker"
-        className="absolute inset-0 w-full h-full z-10 pointer-events-none select-none drop-shadow-[0_12px_24px_rgba(0,0,0,0.16)]"
+        className="absolute inset-0 w-full h-full z-10 pointer-events-none select-none will-change-transform drop-shadow-[0_12px_24px_rgba(0,0,0,0.16)]"
       />
+
+      {/* Shown only on iOS Safari where motion permission requires a tap gesture */}
+      {needsGyroPermission && (
+        <button
+          type="button"
+          onClick={requestIosGyro}
+          className="absolute top-3 left-3 z-30 md:hidden px-2.5 py-1.5 bg-black/85 text-white font-mono text-[10px] uppercase tracking-wider border border-black backdrop-blur-sm active:scale-95 transition-transform cursor-pointer"
+        >
+          Enable Tilt
+        </button>
+      )}
     </div>
   );
 }
