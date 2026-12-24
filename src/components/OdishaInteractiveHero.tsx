@@ -38,8 +38,6 @@ export default function OdishaInteractiveHero() {
 
   // Colorful background grid trails (visible behind the Odisha map)
   const [activeTrails, setActiveTrails] = useState<Record<number, string>>({});
-  // Only shown on iOS 13+ Safari where DeviceOrientation requires a user gesture
-  const [needsGyroPermission, setNeedsGyroPermission] = useState(false);
 
   // Load responsive WebP sticker once (92-97% smaller than original PNG) with PNG fallback
   useEffect(() => {
@@ -324,50 +322,44 @@ export default function OdishaInteractiveHero() {
     };
     const DOE = DeviceOrientationEvent as DeviceOrientationWithPermission;
 
+    let permissionAttempted = false;
+    const handleFirstGesture = () => {
+      if (permissionAttempted || listening) return;
+      permissionAttempted = true;
+      window.removeEventListener('touchend', handleFirstGesture);
+      window.removeEventListener('click', handleFirstGesture);
+      if (typeof DOE.requestPermission !== 'function') return;
+      DOE.requestPermission()
+        .then((state) => {
+          if (state === 'granted') {
+            baseBetaRef.current = null;
+            attachOrientation();
+          }
+        })
+        .catch(() => {
+          // Dismissed or blocked by browser settings
+        });
+    };
+
     if (typeof DOE.requestPermission === 'function') {
-      setNeedsGyroPermission(true);
+      // Request automatically on the user's first touch/tap without any UI button
+      window.addEventListener('touchend', handleFirstGesture, { passive: true });
+      window.addEventListener('click', handleFirstGesture, { passive: true });
     } else {
       attachOrientation();
     }
-
-    // Store helper on element ref dataset via closure event listener for iOS tap activation
-    const container = containerRef.current;
-    const handleCustomEnable = () => attachOrientation();
-    container?.addEventListener('ylod-gyro-enable', handleCustomEnable);
 
     return () => {
       if (gyroRafRef.current !== null) cancelAnimationFrame(gyroRafRef.current);
       if (listening) {
         window.removeEventListener('deviceorientation', handleOrientation);
       }
-      container?.removeEventListener('ylod-gyro-enable', handleCustomEnable);
+      window.removeEventListener('touchend', handleFirstGesture);
+      window.removeEventListener('click', handleFirstGesture);
       startGyroLoopRef.current = null;
       canvas.style.transform = '';
     };
   }, [prefersReduced]);
-
-  const requestIosGyro = async (e: React.MouseEvent<HTMLButtonElement>) => {
-    e.stopPropagation();
-    type DeviceOrientationWithPermission = typeof DeviceOrientationEvent & {
-      requestPermission?: () => Promise<'granted' | 'denied'>;
-    };
-    const DOE = DeviceOrientationEvent as DeviceOrientationWithPermission;
-    if (typeof DOE.requestPermission !== 'function') {
-      setNeedsGyroPermission(false);
-      return;
-    }
-    try {
-      const state = await DOE.requestPermission();
-      if (state === 'granted') {
-        baseBetaRef.current = null;
-        containerRef.current?.dispatchEvent(new Event('ylod-gyro-enable'));
-      }
-    } catch {
-      // User dismissed or browser blocked sensor access
-    } finally {
-      setNeedsGyroPermission(false);
-    }
-  };
 
   const activateCell = (index: number) => {
     const color = ACCENT_PALETTE[index % ACCENT_PALETTE.length];
@@ -493,17 +485,6 @@ export default function OdishaInteractiveHero() {
         aria-label="Retro Odisha Temple Chakra Sticker"
         className="absolute inset-0 w-full h-full z-10 pointer-events-none select-none will-change-transform drop-shadow-[0_12px_24px_rgba(0,0,0,0.16)]"
       />
-
-      {/* Shown only on iOS Safari where motion permission requires a tap gesture */}
-      {needsGyroPermission && (
-        <button
-          type="button"
-          onClick={requestIosGyro}
-          className="absolute top-3 left-3 z-30 md:hidden px-2.5 py-1.5 bg-black/85 text-white font-mono text-[10px] uppercase tracking-wider border border-black backdrop-blur-sm active:scale-95 transition-transform cursor-pointer"
-        >
-          Enable Tilt
-        </button>
-      )}
     </div>
   );
 }
