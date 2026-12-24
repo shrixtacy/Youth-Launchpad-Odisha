@@ -91,11 +91,11 @@ export default function OdishaInteractiveHero() {
     ro.observe(container);
 
     let rafId: number;
-    const pad = 10;
 
     const draw = () => {
       const width = container.clientWidth;
       const height = container.clientHeight;
+      const pad = width < 420 ? 8 : 10;
       const colorImg = colorImgRef.current;
       const bwImg = bwImgRef.current;
 
@@ -194,16 +194,23 @@ export default function OdishaInteractiveHero() {
     }, 780);
   };
 
-  const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
+  useEffect(() => {
+    const timers = timersRef.current;
+    return () => {
+      Object.keys(timers).forEach((k) => window.clearTimeout(timers[Number(k)]));
+    };
+  }, []);
+
+  const revealAtPoint = (clientX: number, clientY: number) => {
     if (prefersReduced || !containerRef.current) return;
     const rect = containerRef.current.getBoundingClientRect();
-    const relX = (e.clientX - rect.left) / rect.width;
-    const relY = (e.clientY - rect.top) / rect.height;
+    if (rect.width === 0 || rect.height === 0) return;
+    const relX = (clientX - rect.left) / rect.width;
+    const relY = (clientY - rect.top) / rect.height;
     const col = Math.min(COLS - 1, Math.max(0, Math.floor(relX * COLS)));
     const row = Math.min(ROWS - 1, Math.max(0, Math.floor(relY * ROWS)));
     const index = row * COLS + col;
 
-    // Keep the currently hovered tile crisp B&W while cursor rests on it
     cellOpacityRef.current[index] = 1;
 
     if (index !== lastCellRef.current) {
@@ -212,16 +219,26 @@ export default function OdishaInteractiveHero() {
     }
   };
 
-  const handleMouseLeave = () => {
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    revealAtPoint(e.clientX, e.clientY);
+  };
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    revealAtPoint(e.clientX, e.clientY);
+  };
+
+  const handlePointerLeave = () => {
     lastCellRef.current = null;
   };
 
   return (
     <div
       ref={containerRef}
-      onMouseMove={handleMouseMove}
-      onMouseLeave={handleMouseLeave}
-      className="absolute inset-0 overflow-hidden bg-[#fcfcfc]"
+      onPointerMove={handlePointerMove}
+      onPointerDown={handlePointerDown}
+      onPointerLeave={handlePointerLeave}
+      onPointerCancel={handlePointerLeave}
+      className="absolute inset-0 overflow-hidden bg-[#fcfcfc] touch-pan-y"
     >
       {/* Layer 1 (z-0): Colorful interactive living pixel grid behind the map */}
       <div
