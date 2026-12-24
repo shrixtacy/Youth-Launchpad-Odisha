@@ -17,12 +17,17 @@ import {
   HeadlineLineReveal,
   ParallaxPhoto,
   SeamlessMarquee,
-  HeroPixelGrid,
   InteractiveMosaic,
   PixelRibbon,
   MagneticButton,
   UNIVERSE_EASE,
 } from './components/UniverseMotion';
+
+const unsplashSrc = (base: string, width: number, quality = 78) =>
+  `${base}&auto=format&fit=crop&w=${width}&q=${quality}`;
+
+const unsplashSrcSet = (base: string, widths = [640, 960, 1280], quality = 78) =>
+  widths.map((w) => `${unsplashSrc(base, w, quality)} ${w}w`).join(', ');
 
 type PathTab = 'standard' | 'scholars' | 'partners';
 
@@ -139,10 +144,9 @@ const STORIES = [
     title: 'Community Spotlight',
     description:
       "Join us as we showcase the incredible journey of our latest cohort. Hear realistic founder success stories and see how we're helping student developers move faster and build with confidence.",
-    image:
-      'https://images.unsplash.com/photo-1540317580384-e5d43616b9aa?ixlib=rb-4.0.3&auto=format&fit=crop&w=1600&q=80',
+    imageBase: 'https://images.unsplash.com/photo-1540317580384-e5d43616b9aa?ixlib=rb-4.0.3',
     thumb:
-      'https://images.unsplash.com/photo-1542744173-8e7e53415bb0?ixlib=rb-4.0.3&auto=format&fit=crop&w=400&q=80',
+      'https://images.unsplash.com/photo-1542744173-8e7e53415bb0?ixlib=rb-4.0.3&auto=format&fit=crop&w=240&q=75',
     bgClass: 'bg-gray-200',
   },
   {
@@ -150,10 +154,9 @@ const STORIES = [
     title: 'From Idea To Production',
     description:
       'Inside the weekend build sprints where student teams go from rough sketches on a whiteboard to live, deployed products in front of real users.',
-    image:
-      'https://images.unsplash.com/photo-1522071820081-009f0129c71c?ixlib=rb-4.0.3&auto=format&fit=crop&w=1600&q=80',
+    imageBase: 'https://images.unsplash.com/photo-1522071820081-009f0129c71c?ixlib=rb-4.0.3',
     thumb:
-      'https://images.unsplash.com/photo-1522071820081-009f0129c71c?ixlib=rb-4.0.3&auto=format&fit=crop&w=400&q=80',
+      'https://images.unsplash.com/photo-1522071820081-009f0129c71c?ixlib=rb-4.0.3&auto=format&fit=crop&w=240&q=75',
     bgClass: 'bg-gray-200',
   },
   {
@@ -161,8 +164,7 @@ const STORIES = [
     title: 'Cross-Campus Collaborations',
     description:
       'How designers, engineers, and growth builders from different colleges paired up through LaunchPad to close their first paying clients.',
-    image:
-      'https://images.unsplash.com/photo-1552664730-d307ca884978?ixlib=rb-4.0.3&auto=format&fit=crop&w=1600&q=80',
+    imageBase: 'https://images.unsplash.com/photo-1552664730-d307ca884978?ixlib=rb-4.0.3',
     thumb: '',
     bgClass: 'bg-black',
   },
@@ -171,8 +173,7 @@ const STORIES = [
     title: 'Founder & Operator Partnerships',
     description:
       'Direct introductions to early customers, angel operators, and startup studios that turned side projects into full-fledged ventures.',
-    image:
-      'https://images.unsplash.com/photo-1543269865-cbf427effbad?ixlib=rb-4.0.3&auto=format&fit=crop&w=1600&q=80',
+    imageBase: 'https://images.unsplash.com/photo-1543269865-cbf427effbad?ixlib=rb-4.0.3',
     thumb: '',
     bgClass: 'bg-gray-900',
   },
@@ -181,8 +182,7 @@ const STORIES = [
     title: 'The Founder Network Effect',
     description:
       'Late-night feedback loops, candid pitch reviews, and lasting friendships built between founders who refuse to build alone.',
-    image:
-      'https://images.unsplash.com/photo-1542744173-8e7e53415bb0?ixlib=rb-4.0.3&auto=format&fit=crop&w=1600&q=80',
+    imageBase: 'https://images.unsplash.com/photo-1542744173-8e7e53415bb0?ixlib=rb-4.0.3',
     thumb: '',
     bgClass: 'bg-gray-800',
   },
@@ -193,24 +193,21 @@ const BUILDER_SLIDES = [
     heading: 'Learn From People Who Are Actually Building.',
     body: 'Gain insights from startup founders, operators, marketers, designers, developers, and creators actively building businesses and products.',
     footer: 'Practical lessons. Real experiences. Actionable knowledge.',
-    image:
-      'https://images.unsplash.com/photo-1543269865-cbf427effbad?ixlib=rb-4.0.3&auto=format&fit=crop&w=1600&q=80',
+    imageBase: 'https://images.unsplash.com/photo-1543269865-cbf427effbad?ixlib=rb-4.0.3',
     label: 'dev.attendee-stories()',
   },
   {
     heading: 'Candid Playbooks. Zero Textbook Fluff.',
     body: 'Hear honest breakdowns of cold outreach, early pricing mistakes, hiring your first collaborator, and navigating college alongside a startup.',
     footer: 'Built on live feedback. Tested in real markets.',
-    image:
-      'https://images.unsplash.com/photo-1522071820081-009f0129c71c?ixlib=rb-4.0.3&auto=format&fit=crop&w=1600&q=80',
+    imageBase: 'https://images.unsplash.com/photo-1522071820081-009f0129c71c?ixlib=rb-4.0.3',
     label: 'founder.field-notes()',
   },
   {
     heading: 'Turn Honest Feedback Into Faster Shipping.',
     body: 'Weekly founder circles give you a trusted room to demo rough builds, pressure-test your pitch, and get unstuck in days instead of months.',
     footer: 'High signal rooms. High accountability.',
-    image:
-      'https://images.unsplash.com/photo-1552664730-d307ca884978?ixlib=rb-4.0.3&auto=format&fit=crop&w=1600&q=80',
+    imageBase: 'https://images.unsplash.com/photo-1552664730-d307ca884978?ixlib=rb-4.0.3',
     label: 'cohort.demo-night()',
   },
 ];
@@ -439,17 +436,7 @@ export default function App() {
 
               <div className="relative z-20 pointer-events-none" />
 
-              <div className="relative z-20 flex items-end justify-between w-full pointer-events-none">
-                <motion.div
-                  className="pointer-events-auto w-10 h-10 sm:w-12 sm:h-12 bg-black text-white rounded-full flex items-center justify-center font-display font-bold text-lg sm:text-xl cursor-pointer shadow-md"
-                  initial={{ scale: 0, rotate: -90 }}
-                  animate={{ scale: 1, rotate: 0 }}
-                  transition={{ duration: 0.65, delay: 0.35, ease: UNIVERSE_EASE }}
-                  whileHover={{ scale: 1.15, rotate: 12, backgroundColor: '#1a7f37' }}
-                  whileTap={{ scale: 0.94 }}
-                >
-                  L
-                </motion.div>
+              <div className="relative z-20 flex items-end justify-end w-full pointer-events-none">
                 <CatMascot className="pointer-events-auto w-20 h-20 sm:w-24 sm:h-24 lg:w-32 lg:h-32 -mb-2 -mr-1 sm:-mb-3 sm:-mr-2" />
               </div>
             </div>
@@ -556,30 +543,27 @@ export default function App() {
               Youth Launchpad Odisha (YLOD) exists to bridge that gap.
             </RevealBlock>
 
-            {/* Mobile thinking founder sticker stacked cleanly below copy */}
-            <motion.img
-              src="/assets/aistudio/25dcd947-6000-465a-9c29-fd44c8727e81_8ce2db8b.png"
-              alt="Thinking student founder illustration"
-              draggable={false}
-              initial={{ opacity: 0, y: 20 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true, amount: 'some' }}
-              transition={{ duration: 0.6, delay: 0.1, ease: UNIVERSE_EASE }}
-              className="block md:hidden mx-auto mt-6 w-[84%] max-w-[310px] h-auto object-contain object-bottom drop-shadow-[0_12px_20px_rgba(0,0,0,0.12)] select-none"
-            />
-
-            {/* Desktop thinking founder sticker anchored right without increasing section height */}
-            <motion.img
-              src="/assets/aistudio/25dcd947-6000-465a-9c29-fd44c8727e81_8ce2db8b.png"
-              alt="Thinking student founder illustration"
-              draggable={false}
-              initial={{ opacity: 0, y: 28, rotate: 2 }}
-              whileInView={{ opacity: 1, y: 0, rotate: 0 }}
-              viewport={{ once: true, amount: 'some' }}
-              whileHover={{ scale: 1.03, rotate: -1, transition: { duration: 0.24, ease: UNIVERSE_EASE } }}
-              transition={{ duration: 0.7, delay: 0.12, ease: UNIVERSE_EASE }}
-              className="hidden md:block absolute bottom-0 right-4 lg:right-12 h-[88%] lg:h-[94%] w-auto max-w-[46%] lg:max-w-[44%] object-contain object-bottom drop-shadow-[0_14px_24px_rgba(0,0,0,0.12)] select-none cursor-pointer z-0"
-            />
+            {/* Single responsive WebP thinking founder sticker (94-98% smaller than PNG) with PNG fallback */}
+            <picture className="contents">
+              <source
+                type="image/webp"
+                srcSet="/assets/aistudio/founder_sticker_sm.webp 600w, /assets/aistudio/founder_sticker.webp 960w"
+                sizes="(max-width: 767px) 84vw, 46vw"
+              />
+              <motion.img
+                src="/assets/aistudio/25dcd947-6000-465a-9c29-fd44c8727e81_8ce2db8b.png"
+                alt="Thinking student founder illustration"
+                loading="lazy"
+                decoding="async"
+                draggable={false}
+                initial={{ opacity: 0, y: 24, rotate: 1.5 }}
+                whileInView={{ opacity: 1, y: 0, rotate: 0 }}
+                viewport={{ once: true, amount: 'some' }}
+                whileHover={{ scale: 1.03, rotate: -1, transition: { duration: 0.24, ease: UNIVERSE_EASE } }}
+                transition={{ duration: 0.65, delay: 0.1, ease: UNIVERSE_EASE }}
+                className="block mx-auto mt-6 w-[84%] max-w-[310px] h-auto md:mx-0 md:mt-0 md:absolute md:bottom-0 md:right-4 lg:right-12 md:h-[88%] lg:h-[94%] md:w-auto md:max-w-[46%] lg:max-w-[44%] object-contain object-bottom drop-shadow-[0_12px_20px_rgba(0,0,0,0.12)] md:drop-shadow-[0_14px_24px_rgba(0,0,0,0.12)] select-none cursor-pointer z-0"
+              />
+            </picture>
           </div>
 
           {/* S3: The Three Roadblocks */}
@@ -633,7 +617,9 @@ export default function App() {
             </div>
 
             <ParallaxPhoto
-              src="https://images.unsplash.com/photo-1540317580384-e5d43616b9aa?ixlib=rb-4.0.3&auto=format&fit=crop&w=1600&q=80"
+              src={unsplashSrc('https://images.unsplash.com/photo-1540317580384-e5d43616b9aa?ixlib=rb-4.0.3', 1080)}
+              srcSet={unsplashSrcSet('https://images.unsplash.com/photo-1540317580384-e5d43616b9aa?ixlib=rb-4.0.3', [640, 960, 1280])}
+              sizes="(max-width: 767px) 100vw, 50vw"
               alt="Audience"
               className="h-[280px] sm:h-[400px] md:h-auto md:min-h-[420px]"
               imgClassName="filter grayscale hover:grayscale-0 transition-all duration-700"
@@ -645,7 +631,9 @@ export default function App() {
           <div id="ecosystem" className="grid grid-cols-1 md:grid-cols-2 border-b border-black">
             <div className="h-[280px] sm:h-[400px] md:h-auto order-2 md:order-1 border-r-0 md:border-r border-black border-t md:border-t-0 flex items-center justify-center p-4 sm:p-8 bg-black">
               <ParallaxPhoto
-                src="https://images.unsplash.com/photo-1552664730-d307ca884978?ixlib=rb-4.0.3&auto=format&fit=crop&w=1600&q=80"
+                src={unsplashSrc('https://images.unsplash.com/photo-1552664730-d307ca884978?ixlib=rb-4.0.3', 1080)}
+                srcSet={unsplashSrcSet('https://images.unsplash.com/photo-1552664730-d307ca884978?ixlib=rb-4.0.3', [640, 960, 1280])}
+                sizes="(max-width: 767px) 100vw, 50vw"
                 alt="Team meeting"
                 darkBg
                 accentColor="#facc15"
@@ -725,7 +713,9 @@ export default function App() {
 
             <div className="h-[460px] sm:h-[580px] md:h-auto overflow-hidden flex flex-col">
               <ParallaxPhoto
-                src="https://images.unsplash.com/photo-1522071820081-009f0129c71c?ixlib=rb-4.0.3&auto=format&fit=crop&w=1600&q=80"
+                src={unsplashSrc('https://images.unsplash.com/photo-1522071820081-009f0129c71c?ixlib=rb-4.0.3', 1080)}
+                srcSet={unsplashSrcSet('https://images.unsplash.com/photo-1522071820081-009f0129c71c?ixlib=rb-4.0.3', [640, 960, 1280])}
+                sizes="(max-width: 767px) 100vw, 50vw"
                 alt="Students sitting and working"
                 className="h-1/2 w-full"
                 imgClassName="filter grayscale hover:grayscale-0 transition-all duration-700"
@@ -1074,6 +1064,8 @@ export default function App() {
                           <img
                             src={story.thumb}
                             alt={story.title}
+                            loading="lazy"
+                            decoding="async"
                             referrerPolicy="no-referrer"
                             className={`w-full h-full object-cover transition-all duration-300 ${
                               isActive
@@ -1128,8 +1120,12 @@ export default function App() {
                 <AnimatePresence mode="wait">
                   <motion.img
                     key={currentStory.id}
-                    src={currentStory.image}
+                    src={unsplashSrc(currentStory.imageBase, 1080)}
+                    srcSet={unsplashSrcSet(currentStory.imageBase, [640, 960, 1280])}
+                    sizes="(max-width: 1023px) 100vw, 60vw"
                     alt={currentStory.title}
+                    loading="lazy"
+                    decoding="async"
                     referrerPolicy="no-referrer"
                     initial={{ opacity: 0.25, scale: 1.06 }}
                     animate={{ opacity: 0.85, scale: 1 }}
@@ -1241,9 +1237,13 @@ export default function App() {
             <div className="h-[300px] sm:h-[400px] lg:h-auto relative overflow-hidden bg-black flex items-end">
               <AnimatePresence mode="wait">
                 <motion.img
-                  key={currentBuilder.image}
-                  src={currentBuilder.image}
+                  key={currentBuilder.imageBase}
+                  src={unsplashSrc(currentBuilder.imageBase, 1080)}
+                  srcSet={unsplashSrcSet(currentBuilder.imageBase, [640, 960, 1280])}
+                  sizes="(max-width: 1023px) 100vw, 50vw"
                   alt={currentBuilder.heading}
+                  loading="lazy"
+                  decoding="async"
                   referrerPolicy="no-referrer"
                   initial={{ opacity: 0.2, scale: 1.08 }}
                   animate={{ opacity: 0.65, scale: 1 }}

@@ -9,7 +9,7 @@ interface Pixel {
   vy: number;
 }
 
-const colors = [
+const COLORS = [
   '#000000', // black
   '#1f2937', // charcoal
   '#1a7f37', // universe green
@@ -19,49 +19,101 @@ const colors = [
   '#facc15', // universe yellow accent
 ];
 
+const MONO_COLORS = ['#000000', '#222222', '#555555', '#888888'];
+const DIRECTIONS: ReadonlyArray<readonly [number, number]> = [
+  [1, 0],
+  [-1, 0],
+  [0, 1],
+  [0, -1],
+  [1, 1],
+  [-1, -1],
+  [1, -1],
+  [-1, 1],
+];
+
 const GRID_SIZE = 12;
+const MAX_PIXELS = 120;
 
 export default function PixelTrail() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
     const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (prefersReduced) return;
+    const hasFinePointer = window.matchMedia('(pointer: fine)').matches;
+    if (prefersReduced || !hasFinePointer) return;
 
     const canvas = canvasRef.current;
     if (!canvas) return;
 
-    const ctx = canvas.getContext('2d');
+    const ctx = canvas.getContext('2d', { alpha: true });
     if (!ctx) return;
 
     const pixels: Pixel[] = [];
-    let animationFrameId: number;
+    let animationFrameId: number | null = null;
     let lastGridX = -1;
     let lastGridY = -1;
+    let width = window.innerWidth;
+    let height = window.innerHeight;
 
     const resizeCanvas = () => {
+      width = window.innerWidth;
+      height = window.innerHeight;
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      canvas.width = window.innerWidth * dpr;
-      canvas.height = window.innerHeight * dpr;
-      canvas.style.width = `${window.innerWidth}px`;
-      canvas.style.height = `${window.innerHeight}px`;
+      canvas.width = Math.round(width * dpr);
+      canvas.height = Math.round(height * dpr);
+      canvas.style.width = `${width}px`;
+      canvas.style.height = `${height}px`;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     };
 
-    window.addEventListener('resize', resizeCanvas);
-    resizeCanvas();
+    const pickColor = () =>
+      Math.random() < 0.7
+        ? MONO_COLORS[Math.floor(Math.random() * MONO_COLORS.length)]
+        : COLORS[Math.floor(Math.random() * COLORS.length)];
 
-    // Geometric 45-degree angle directions
-    const directions = [
-      [1, 0], [-1, 0], [0, 1], [0, -1],
-      [1, 1], [-1, -1], [1, -1], [-1, 1],
-    ];
+    const render = () => {
+      ctx.clearRect(0, 0, width, height);
 
-    const pickColor = () => {
-      // Favor crisp monochrome + occasional GitHub Universe accent squares
-      return Math.random() < 0.7
-        ? ['#000000', '#222222', '#555555', '#888888'][Math.floor(Math.random() * 4)]
-        : colors[Math.floor(Math.random() * colors.length)];
+      for (let i = pixels.length - 1; i >= 0; i--) {
+        const p = pixels[i];
+        p.life -= 0.03;
+        p.x += p.vx;
+        p.y += p.vy;
+
+        if (p.life <= 0) {
+          pixels.splice(i, 1);
+          continue;
+        }
+
+        const renderX = Math.floor(p.x / GRID_SIZE) * GRID_SIZE;
+        const renderY = Math.floor(p.y / GRID_SIZE) * GRID_SIZE;
+
+        const steps = 4;
+        const sizeStep = GRID_SIZE / steps;
+        const currentSize = Math.max(sizeStep, Math.ceil(p.life * steps) * sizeStep);
+        const offset = (GRID_SIZE - currentSize) / 2;
+
+        ctx.globalAlpha = p.life * 0.85;
+        ctx.fillStyle = p.color;
+        ctx.fillRect(renderX + offset, renderY + offset, currentSize, currentSize);
+      }
+
+      ctx.globalAlpha = 1;
+
+      if (pixels.length > 0 && !document.hidden) {
+        animationFrameId = requestAnimationFrame(render);
+      } else {
+        animationFrameId = null;
+        if (pixels.length === 0) {
+          ctx.clearRect(0, 0, width, height);
+        }
+      }
+    };
+
+    const ensureLoop = () => {
+      if (animationFrameId === null && !document.hidden) {
+        animationFrameId = requestAnimationFrame(render);
+      }
     };
 
     const handleMouseMove = (e: MouseEvent) => {
@@ -69,7 +121,6 @@ export default function PixelTrail() {
       const gY = Math.floor(e.clientY / GRID_SIZE) * GRID_SIZE;
 
       if (gX !== lastGridX || gY !== lastGridY) {
-        // Drop a primary block at the cursor
         pixels.push({
           x: gX,
           y: gY,
@@ -79,10 +130,9 @@ export default function PixelTrail() {
           vy: 0,
         });
 
-        // Spawn 1 to 2 trailing blocks that shoot out geometrically
         const burstCount = Math.floor(Math.random() * 2) + 1;
         for (let i = 0; i < burstCount; i++) {
-          const dir = directions[Math.floor(Math.random() * directions.length)];
+          const dir = DIRECTIONS[Math.floor(Math.random() * DIRECTIONS.length)];
           const speed = 2.8 + Math.random() * 3.8;
           pixels.push({
             x: gX,
@@ -94,54 +144,37 @@ export default function PixelTrail() {
           });
         }
 
-        // Cap active particles for consistent 60fps performance
-        if (pixels.length > 140) {
-          pixels.splice(0, pixels.length - 140);
+        if (pixels.length > MAX_PIXELS) {
+          pixels.splice(0, pixels.length - MAX_PIXELS);
         }
 
         lastGridX = gX;
         lastGridY = gY;
+        ensureLoop();
       }
     };
 
+    const handleVisibilityChange = () => {
+      if (document.hidden && animationFrameId !== null) {
+        cancelAnimationFrame(animationFrameId);
+        animationFrameId = null;
+      } else if (!document.hidden && pixels.length > 0) {
+        ensureLoop();
+      }
+    };
+
+    resizeCanvas();
+    window.addEventListener('resize', resizeCanvas, { passive: true });
     window.addEventListener('mousemove', handleMouseMove, { passive: true });
-
-    const render = () => {
-      ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
-
-      for (let i = pixels.length - 1; i >= 0; i--) {
-        const p = pixels[i];
-        p.life -= 0.028;
-        p.x += p.vx;
-        p.y += p.vy;
-
-        if (p.life <= 0) {
-          pixels.splice(i, 1);
-        } else {
-          const renderX = Math.floor(p.x / GRID_SIZE) * GRID_SIZE;
-          const renderY = Math.floor(p.y / GRID_SIZE) * GRID_SIZE;
-
-          const steps = 4;
-          const sizeStep = GRID_SIZE / steps;
-          const currentSize = Math.max(sizeStep, Math.ceil(p.life * steps) * sizeStep);
-          const offset = (GRID_SIZE - currentSize) / 2;
-
-          ctx.globalAlpha = p.life * 0.85;
-          ctx.fillStyle = p.color;
-          ctx.fillRect(renderX + offset, renderY + offset, currentSize, currentSize);
-        }
-      }
-
-      ctx.globalAlpha = 1;
-      animationFrameId = requestAnimationFrame(render);
-    };
-
-    render();
+    document.addEventListener('visibilitychange', handleVisibilityChange);
 
     return () => {
       window.removeEventListener('resize', resizeCanvas);
       window.removeEventListener('mousemove', handleMouseMove);
-      cancelAnimationFrame(animationFrameId);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      if (animationFrameId !== null) {
+        cancelAnimationFrame(animationFrameId);
+      }
     };
   }, []);
 

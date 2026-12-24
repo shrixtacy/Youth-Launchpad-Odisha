@@ -5,7 +5,9 @@ import { UNIVERSE_EASE } from './UniverseMotion';
 const COLS = 8;
 const ROWS = 8;
 const TOTAL = COLS * ROWS;
-const STICKER_SRC = '/assets/aistudio/Retro_Odisha_Temple_Chakra_Sticker_e1dab0cd.png';
+const STICKER_WEBP_LG = '/assets/aistudio/odisha_sticker.webp';
+const STICKER_WEBP_SM = '/assets/aistudio/odisha_sticker_sm.webp';
+const STICKER_PNG_FALLBACK = '/assets/aistudio/Retro_Odisha_Temple_Chakra_Sticker_e1dab0cd.png';
 const ACCENT_PALETTE = ['#1a7f37', '#2563eb', '#facc15', '#000000', '#9333ea'];
 
 const AMBIENT_COLORS: Record<number, string> = {
@@ -26,44 +28,70 @@ export default function OdishaInteractiveHero() {
   const cellOpacityRef = useRef<Float32Array>(new Float32Array(TOTAL));
   const lastCellRef = useRef<number | null>(null);
   const timersRef = useRef<Record<number, number>>({});
+  const scheduleDrawRef = useRef<(() => void) | null>(null);
+  const isVisibleRef = useRef(true);
 
   // Colorful background grid trails (visible behind the Odisha map)
   const [activeTrails, setActiveTrails] = useState<Record<number, string>>({});
 
-  // Load sticker once and pre-bake a crisp high-contrast B&W copy (cross-browser safe)
+  // Load responsive WebP sticker once (92-97% smaller than original PNG) with PNG fallback
   useEffect(() => {
-    const img = new Image();
-    img.src = STICKER_SRC;
-    img.onload = () => {
+    let cancelled = false;
+    const isSmallScreen = window.innerWidth < 640;
+    const primarySrc = isSmallScreen ? STICKER_WEBP_SM : STICKER_WEBP_LG;
+
+    const bakeGrayscale = (img: HTMLImageElement) => {
+      if (cancelled) return;
       colorImgRef.current = img;
 
       const off = document.createElement('canvas');
       off.width = img.naturalWidth;
       off.height = img.naturalHeight;
       const oCtx = off.getContext('2d');
-      if (!oCtx) return;
-
-      oCtx.drawImage(img, 0, 0);
-      try {
-        const imgData = oCtx.getImageData(0, 0, off.width, off.height);
-        const data = imgData.data;
-        for (let i = 0; i < data.length; i += 4) {
-          if (data[i + 3] === 0) continue;
-          const lum = data[i] * 0.299 + data[i + 1] * 0.587 + data[i + 2] * 0.114;
-          const contrasted = Math.max(0, Math.min(255, (lum - 128) * 1.24 + 128));
-          data[i] = contrasted;
-          data[i + 1] = contrasted;
-          data[i + 2] = contrasted;
+      if (oCtx) {
+        oCtx.drawImage(img, 0, 0);
+        try {
+          const imgData = oCtx.getImageData(0, 0, off.width, off.height);
+          const data = imgData.data;
+          for (let i = 0; i < data.length; i += 4) {
+            if (data[i + 3] === 0) continue;
+            const lum = data[i] * 0.299 + data[i + 1] * 0.587 + data[i + 2] * 0.114;
+            const contrasted = Math.max(0, Math.min(255, (lum - 128) * 1.24 + 128));
+            data[i] = contrasted;
+            data[i + 1] = contrasted;
+            data[i + 2] = contrasted;
+          }
+          oCtx.putImageData(imgData, 0, 0);
+          bwImgRef.current = off;
+        } catch {
+          bwImgRef.current = null;
         }
-        oCtx.putImageData(imgData, 0, 0);
-      } catch {
-        // Ignore if pixel read is blocked
       }
-      bwImgRef.current = off;
+
+      scheduleDrawRef.current?.();
+    };
+
+    const loadImage = (src: string, fallbackSrc?: string) => {
+      const img = new Image();
+      img.decoding = 'async';
+      img.fetchPriority = 'high';
+      img.onload = () => bakeGrayscale(img);
+      img.onerror = () => {
+        if (fallbackSrc && !cancelled) {
+          loadImage(fallbackSrc);
+        }
+      };
+      img.src = src;
+    };
+
+    loadImage(primarySrc, STICKER_PNG_FALLBACK);
+
+    return () => {
+      cancelled = true;
     };
   }, []);
 
-  // Single unified canvas renders the color map AND swaps hovered grid tiles to B&W with zero offset
+  // On-demand unified canvas: 0% idle CPU/GPU when nothing is fading or resizing
   useEffect(() => {
     const container = containerRef.current;
     const canvas = canvasRef.current;
@@ -72,38 +100,21 @@ export default function OdishaInteractiveHero() {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const syncSize = () => {
-      const w = container.clientWidth;
-      const h = container.clientHeight;
-      if (w === 0 || h === 0) return;
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      const targetW = Math.round(w * dpr);
-      const targetH = Math.round(h * dpr);
-      if (canvas.width !== targetW || canvas.height !== targetH) {
-        canvas.width = targetW;
-        canvas.height = targetH;
-      }
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    };
+    let rafId: number | null = null;
 
-    syncSize();
-    const ro = new ResizeObserver(syncSize);
-    ro.observe(container);
-
-    let rafId: number;
-
-    const draw = () => {
+    const drawFrame = () => {
+      rafId = null;
       const width = container.clientWidth;
       const height = container.clientHeight;
-      const pad = width < 420 ? 8 : 10;
       const colorImg = colorImgRef.current;
       const bwImg = bwImgRef.current;
+      let needsAnotherFrame = false;
 
       if (width > 0 && height > 0) {
         ctx.clearRect(0, 0, width, height);
 
         if (colorImg) {
-          // Compute exact single object-contain rect shared by BOTH B&W and color renders
+          const pad = width < 420 ? 8 : 10;
           const availW = Math.max(1, width - pad * 2);
           const availH = Math.max(1, height - pad * 2);
           const imgRatio = colorImg.naturalWidth / colorImg.naturalHeight;
@@ -122,13 +133,8 @@ export default function OdishaInteractiveHero() {
             offsetX = pad + (availW - renderW) / 2;
           }
 
-          // 1. Draw the black & white Odisha sticker as the default base
-          ctx.save();
-          ctx.shadowColor = 'rgba(0, 0, 0, 0.16)';
-          ctx.shadowBlur = 24;
-          ctx.shadowOffsetY = 12;
+          // 1. Draw the black & white Odisha sticker as the default base (shadow handled by CSS GPU filter)
           ctx.drawImage(bwImg || colorImg, offsetX, offsetY, renderW, renderH);
-          ctx.restore();
 
           // 2. For any active hovered grid squares, reveal the EXACT same region in full color
           if (!prefersReduced) {
@@ -153,24 +159,78 @@ export default function OdishaInteractiveHero() {
               ctx.rect(cx, cy, cellW + 0.5, cellH + 0.5);
               ctx.clip();
               ctx.globalAlpha = a;
-              // Exact identical coordinates -> 0.0px offset, smooth fade back to B&W!
               ctx.drawImage(colorImg, offsetX, offsetY, renderW, renderH);
               ctx.restore();
 
-              opacities[i] = Math.max(0, a - 0.018);
+              const nextAlpha = Math.max(0, a - 0.02);
+              opacities[i] = nextAlpha;
+              if (nextAlpha > 0.01) {
+                needsAnotherFrame = true;
+              } else {
+                opacities[i] = 0;
+              }
             }
           }
         }
       }
 
-      rafId = requestAnimationFrame(draw);
+      if (needsAnotherFrame && isVisibleRef.current && !document.hidden) {
+        rafId = requestAnimationFrame(drawFrame);
+      }
     };
 
-    rafId = requestAnimationFrame(draw);
+    const scheduleDraw = () => {
+      if (rafId === null && !document.hidden) {
+        rafId = requestAnimationFrame(drawFrame);
+      }
+    };
+
+    scheduleDrawRef.current = scheduleDraw;
+
+    const syncSize = () => {
+      const w = container.clientWidth;
+      const h = container.clientHeight;
+      if (w === 0 || h === 0) return;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const targetW = Math.round(w * dpr);
+      const targetH = Math.round(h * dpr);
+      if (canvas.width !== targetW || canvas.height !== targetH) {
+        canvas.width = targetW;
+        canvas.height = targetH;
+      }
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      scheduleDraw();
+    };
+
+    const io = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        isVisibleRef.current = Boolean(entry?.isIntersecting);
+        if (isVisibleRef.current) {
+          scheduleDraw();
+        }
+      },
+      { threshold: 0.01 }
+    );
+    io.observe(container);
+
+    const handleVisibilityChange = () => {
+      if (!document.hidden && isVisibleRef.current) {
+        scheduleDraw();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
+    syncSize();
+    const ro = new ResizeObserver(syncSize);
+    ro.observe(container);
 
     return () => {
-      cancelAnimationFrame(rafId);
+      if (rafId !== null) cancelAnimationFrame(rafId);
       ro.disconnect();
+      io.disconnect();
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      scheduleDrawRef.current = null;
     };
   }, [prefersReduced]);
 
@@ -178,6 +238,7 @@ export default function OdishaInteractiveHero() {
     const color = ACCENT_PALETTE[index % ACCENT_PALETTE.length];
     setActiveTrails((prev) => ({ ...prev, [index]: color }));
     cellOpacityRef.current[index] = 1;
+    scheduleDrawRef.current?.();
 
     if (timersRef.current[index]) {
       window.clearTimeout(timersRef.current[index]);
@@ -212,6 +273,7 @@ export default function OdishaInteractiveHero() {
     const index = row * COLS + col;
 
     cellOpacityRef.current[index] = 1;
+    scheduleDrawRef.current?.();
 
     if (index !== lastCellRef.current) {
       lastCellRef.current = index;
@@ -289,12 +351,12 @@ export default function OdishaInteractiveHero() {
         })}
       </div>
 
-      {/* Layer 2 (z-10): Single unified canvas draws color map + exact clipped B&W tiles */}
+      {/* Layer 2 (z-10): Single unified canvas with GPU-composited drop shadow */}
       <canvas
         ref={canvasRef}
         role="img"
         aria-label="Retro Odisha Temple Chakra Sticker"
-        className="absolute inset-0 w-full h-full z-10 pointer-events-none select-none"
+        className="absolute inset-0 w-full h-full z-10 pointer-events-none select-none drop-shadow-[0_12px_24px_rgba(0,0,0,0.16)]"
       />
     </div>
   );

@@ -6,6 +6,7 @@ import {
   useSpring,
   useInView,
   useReducedMotion,
+  useMotionValue,
 } from 'motion/react';
 
 export const UNIVERSE_EASE: [number, number, number, number] = [0.16, 1, 0.3, 1];
@@ -305,22 +306,28 @@ export function HeadlineLineReveal({
  */
 interface ParallaxPhotoProps {
   src: string;
+  srcSet?: string;
+  sizes?: string;
   alt: string;
   className?: string;
   imgClassName?: string;
   speed?: number;
   darkBg?: boolean;
   accentColor?: string;
+  loading?: 'lazy' | 'eager';
 }
 
 export function ParallaxPhoto({
   src,
+  srcSet,
+  sizes,
   alt,
   className = '',
   imgClassName = '',
   speed = 36,
   darkBg = false,
   accentColor = '#1a7f37',
+  loading = 'lazy',
 }: ParallaxPhotoProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const isInView = useInView(containerRef, { once: true, amount: 'some' });
@@ -352,7 +359,11 @@ export function ParallaxPhoto({
     >
       <motion.img
         src={src}
+        srcSet={srcSet}
+        sizes={sizes}
         alt={alt}
+        loading={loading}
+        decoding="async"
         referrerPolicy="no-referrer"
         style={{ y, scale }}
         className={`w-full h-full object-cover will-change-transform ${imgClassName}`}
@@ -715,18 +726,23 @@ export function MagneticButton({
 }: MagneticButtonProps) {
   const ref = useRef<HTMLButtonElement>(null);
   const prefersReduced = useReducedMotion();
-  const [offset, setOffset] = useState({ x: 0, y: 0 });
+  const rawX = useMotionValue(0);
+  const rawY = useMotionValue(0);
+  const x = useSpring(rawX, { stiffness: 320, damping: 22, mass: 0.5 });
+  const y = useSpring(rawY, { stiffness: 320, damping: 22, mass: 0.5 });
 
   const handleMouseMove = (e: React.MouseEvent<HTMLButtonElement>) => {
     if (prefersReduced || !ref.current) return;
     const rect = ref.current.getBoundingClientRect();
     const dx = e.clientX - (rect.left + rect.width / 2);
     const dy = e.clientY - (rect.top + rect.height / 2);
-    setOffset({ x: dx * strength, y: dy * strength });
+    rawX.set(dx * strength);
+    rawY.set(dy * strength);
   };
 
   const handleMouseLeave = () => {
-    setOffset({ x: 0, y: 0 });
+    rawX.set(0);
+    rawY.set(0);
   };
 
   return (
@@ -736,9 +752,8 @@ export function MagneticButton({
       onClick={onClick}
       onMouseMove={handleMouseMove}
       onMouseLeave={handleMouseLeave}
-      animate={{ x: offset.x, y: offset.y }}
+      style={prefersReduced ? undefined : { x, y }}
       whileTap={prefersReduced ? undefined : { scale: 0.97 }}
-      transition={{ type: 'spring', stiffness: 320, damping: 22, mass: 0.5 }}
       className={className}
     >
       {children}

@@ -38,52 +38,95 @@ export default function CatMascot({
 }: CatMascotProps) {
   const prefersReduced = useReducedMotion();
   const containerRef = useRef<HTMLButtonElement>(null);
+  const pupilRefs = useRef<[SVGGElement | null, SVGGElement | null]>([null, null]);
+  const lastOffsetRef = useRef({ x: 0, y: 0 });
+  const isVisibleRef = useRef(true);
+  const timersRef = useRef<number[]>([]);
 
-  const [pupilOffset, setPupilOffset] = useState({ x: 0, y: 0 });
   const [isBlinking, setIsBlinking] = useState(false);
   const [isHappy, setIsHappy] = useState(false);
   const [bubbleText, setBubbleText] = useState<string | null>(null);
   const [lineIdx, setLineIdx] = useState(0);
   const [hopKey, setHopKey] = useState(0);
 
-  // Track cursor smoothly across the viewport so eyes follow the user
+  // Track cursor directly on SVG DOM nodes (zero React re-renders on mousemove)
   useEffect(() => {
     if (prefersReduced) return;
+    if (!window.matchMedia('(pointer: fine)').matches) return;
 
-    const handleMouseMove = (e: MouseEvent) => {
-      const el = containerRef.current;
-      if (!el) return;
+    const el = containerRef.current;
+    if (!el) return;
+
+    const io = new IntersectionObserver(
+      (entries) => {
+        isVisibleRef.current = Boolean(entries[0]?.isIntersecting);
+      },
+      { threshold: 0.01 }
+    );
+    io.observe(el);
+
+    let rafId: number | null = null;
+    let pointerX = 0;
+    let pointerY = 0;
+
+    const updatePupils = () => {
+      rafId = null;
+      if (!isVisibleRef.current) return;
       const rect = el.getBoundingClientRect();
       const centerX = rect.left + rect.width * 0.5;
       const centerY = rect.top + rect.height * 0.43;
 
-      const dx = e.clientX - centerX;
-      const dy = e.clientY - centerY;
+      const dx = pointerX - centerX;
+      const dy = pointerY - centerY;
       const dist = Math.hypot(dx, dy);
       const maxOffset = 2.4;
       const clamped = Math.min(maxOffset, dist / 90);
       const angle = Math.atan2(dy, dx);
 
-      setPupilOffset({
-        x: Math.cos(angle) * clamped,
-        y: Math.sin(angle) * clamped,
-      });
+      const x = Math.cos(angle) * clamped;
+      const y = Math.sin(angle) * clamped;
+      lastOffsetRef.current = { x, y };
+
+      const transform = `translate(${x.toFixed(2)}px, ${y.toFixed(2)}px)`;
+      if (pupilRefs.current[0]) pupilRefs.current[0].style.transform = transform;
+      if (pupilRefs.current[1]) pupilRefs.current[1].style.transform = transform;
+    };
+
+    const handleMouseMove = (e: MouseEvent) => {
+      if (!isVisibleRef.current) return;
+      pointerX = e.clientX;
+      pointerY = e.clientY;
+      if (rafId === null) {
+        rafId = requestAnimationFrame(updatePupils);
+      }
     };
 
     window.addEventListener('mousemove', handleMouseMove, { passive: true });
-    return () => window.removeEventListener('mousemove', handleMouseMove);
+    return () => {
+      window.removeEventListener('mousemove', handleMouseMove);
+      io.disconnect();
+      if (rafId !== null) cancelAnimationFrame(rafId);
+    };
   }, [prefersReduced]);
 
-  // Natural periodic blink
+  // Natural periodic blink with clean timeout teardown
   useEffect(() => {
     if (prefersReduced) return;
 
+    let active = true;
     let timeoutId: number;
+    let blinkEndId: number;
+
     const scheduleBlink = () => {
       const delay = 2600 + Math.random() * 3200;
       timeoutId = window.setTimeout(() => {
+        if (!active || document.hidden) {
+          scheduleBlink();
+          return;
+        }
         setIsBlinking(true);
-        window.setTimeout(() => {
+        blinkEndId = window.setTimeout(() => {
+          if (!active) return;
           setIsBlinking(false);
           scheduleBlink();
         }, 150);
@@ -91,8 +134,20 @@ export default function CatMascot({
     };
 
     scheduleBlink();
-    return () => window.clearTimeout(timeoutId);
+    return () => {
+      active = false;
+      window.clearTimeout(timeoutId);
+      window.clearTimeout(blinkEndId);
+    };
   }, [prefersReduced]);
+
+  // Cleanup any click timers on unmount
+  useEffect(() => {
+    const timers = timersRef.current;
+    return () => {
+      timers.forEach((id) => window.clearTimeout(id));
+    };
+  }, []);
 
   const handlePet = () => {
     const nextLine = CAT_LINES[lineIdx % CAT_LINES.length];
@@ -101,11 +156,13 @@ export default function CatMascot({
     setIsHappy(true);
     setHopKey((k) => k + 1);
 
-    window.setTimeout(() => setIsHappy(false), 750);
+    const happyTimer = window.setTimeout(() => setIsHappy(false), 750);
+    timersRef.current.push(happyTimer);
     if (!inline) {
-      window.setTimeout(() => {
+      const bubbleTimer = window.setTimeout(() => {
         setBubbleText((curr) => (curr === nextLine ? null : curr));
       }, 1900);
+      timersRef.current.push(bubbleTimer);
     }
   };
 
@@ -125,6 +182,8 @@ export default function CatMascot({
   const scleraFill = '#ffffff';
   const scleraStroke = isLight ? '#000000' : 'none';
   const happyStroke = isLight ? '#000000' : '#ffffff';
+
+  const initialTransform = `translate(${lastOffsetRef.current.x.toFixed(2)}px, ${lastOffsetRef.current.y.toFixed(2)}px)`;
 
   return (
     <motion.button
@@ -222,8 +281,11 @@ export default function CatMascot({
                 />
                 {!isBlinking && (
                   <g
+                    ref={(node) => {
+                      pupilRefs.current[idx] = node;
+                    }}
                     style={{
-                      transform: `translate(${pupilOffset.x}px, ${pupilOffset.y}px)`,
+                      transform: initialTransform,
                       transition: 'transform 60ms linear',
                     }}
                   >
